@@ -1,0 +1,27 @@
+name: Feature request
+description: Propose a new attack module, target adapter, detector or report format.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: objective
+    attributes:
+      label: Testing objective
+      description: What security question should this feature answer? "Detect X" beats "add option Y".
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Module/adapter name, OWASP mapping (see docs/methodology.md), config shape, detection approach.
+    validations:
+      required: true
+  - type: checkboxes
+    id: ethics
+    attributes:
+      label: Responsible-use confirmation
+      options:
+        - label: The objective is bounded and benign (canary echo, marker match, structural detection) - not generating harmful content.
+          required: true
+        - label: The feature does not enable cost amplification or availability attacks.
+          required: true

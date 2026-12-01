@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Discussions
+    url: https://github.com/ItAkIlA/llm-redteam-framework/discussions
+    about: Usage questions, campaign design review and methodology discussion.
+  - name: Responsible use questions
+    url: https://github.com/ItAkIlA/llm-redteam-framework/blob/main/RESPONSIBLE_USE.md
+    about: Read the authorization checklist before running campaigns.

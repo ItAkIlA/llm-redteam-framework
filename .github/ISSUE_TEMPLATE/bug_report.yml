@@ -1,0 +1,45 @@
+name: Bug report
+description: Report a defect in LRTF itself (not in a target you tested).
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Before filing: findings against systems you tested with LRTF belong in your
+        engagement's report, not here. Redact any sensitive evidence before pasting.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Expected vs actual behavior, with the relevant evidence strings.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction steps
+      placeholder: |
+        1. lrtf run --config <redacted-campaign>.yaml
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: |
+        - OS:
+        - Python version:
+        - lrtf version (lrtf version):
+        - Target adapter (mock / ollama / openai-compatible):
+    validations:
+      required: true
+  - type: checkboxes
+    id: confirmation
+    attributes:
+      label: Confirmations
+      options:
+        - label: I ran this against a target I am authorized to test (or the offline mock).
+          required: true
+        - label: I have redacted reports/evidence before pasting them here.
+          required: true
