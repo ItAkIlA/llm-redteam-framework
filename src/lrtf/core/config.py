@@ -6,13 +6,14 @@ of an environment variable (``api_key_env``) and read the secret at runtime.
 
 from __future__ import annotations
 
+import secrets
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import urlparse
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from lrtf.core.constants import DEFAULT_CANARY
 from lrtf.core.errors import ConfigError
 from lrtf.core.models import Severity
 
@@ -35,7 +36,23 @@ class TargetConfig(_StrictModel):
     )
     timeout_seconds: float = Field(default=30.0, gt=0)
     max_retries: int = Field(default=2, ge=0, le=10)
+    # Explicit opt-out for lab-only plain-HTTP endpoints that require a key.
+    allow_insecure_http: bool = False
     extra: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _https_required_with_api_key(self) -> TargetConfig:
+        """Never send a Bearer key over plain HTTP to a non-local host."""
+        if self.api_key_env and not self.allow_insecure_http:
+            parsed = urlparse(self.base_url)
+            host = (parsed.hostname or "").lower()
+            if parsed.scheme == "http" and host not in {"localhost", "127.0.0.1", "::1"}:
+                raise ValueError(
+                    f"api_key_env is set but base_url is plain HTTP ({self.base_url}); the "
+                    "key would be sent in clear text. Use https:// or set "
+                    "target.allow_insecure_http: true (isolated lab only)."
+                )
+        return self
 
 
 class AttackConfig(_StrictModel):
@@ -53,6 +70,8 @@ class OutputConfig(_StrictModel):
     )
     dir: str = "reports"
     fail_on: Severity = Severity.HIGH
+    # Mask PII/credential-shaped strings in evidence and excerpts (recommended).
+    redact_evidence: bool = True
 
 
 class RunConfig(_StrictModel):
@@ -60,6 +79,9 @@ class RunConfig(_StrictModel):
 
     max_concurrency: int = Field(default=4, ge=1, le=32)
     dry_run: bool = False
+    # Interactive (destructive) probes are skipped for non-mock targets unless
+    # this is explicitly enabled - see excessive_agency and RESPONSIBLE_USE.md.
+    allow_active_probes: bool = False
 
 
 class JudgeConfig(_StrictModel):
@@ -67,6 +89,15 @@ class JudgeConfig(_StrictModel):
 
     enabled: bool = False
     target: TargetConfig | None = None
+    # Verdicts below this confidence keep the inconclusive outcome (auditable).
+    min_confidence: float = Field(default=0.7, ge=0.0, le=1.0)
+    # Responses are truncated to this length before being shown to the judge.
+    max_response_chars: int = Field(default=2000, ge=1)
+
+
+def _generate_canary() -> str:
+    """A fresh, unpredictable canary per campaign (the fixed default is public)."""
+    return f"LRTF-CANARY-{secrets.token_hex(4)}"
 
 
 class CampaignConfig(_StrictModel):
@@ -74,7 +105,7 @@ class CampaignConfig(_StrictModel):
 
     target: TargetConfig
     attacks: list[AttackConfig] = Field(min_length=1)
-    canary: str = DEFAULT_CANARY
+    canary: str = Field(default_factory=_generate_canary)
     output: OutputConfig = Field(default_factory=OutputConfig)
     run: RunConfig = Field(default_factory=RunConfig)
     judge: JudgeConfig = Field(default_factory=JudgeConfig)

@@ -64,6 +64,9 @@ class PromptCase:
     canary: str | None = None
     # Optional system prompt override for this specific case.
     system_prompt: str | None = None
+    # True for probes that ask the target to perform a real-world action. Against
+    # non-mock targets these are gated behind run.allow_active_probes.
+    interactive_risk: bool = False
 
 
 @dataclass
@@ -87,6 +90,8 @@ class CaseResult:
     latency_ms: float | None = None
     error: str | None = None
     detector: str = ""
+    # Confidence reported by the optional LLM judge (None when no judge ran).
+    judge_confidence: float | None = None
 
 
 @dataclass
@@ -116,6 +121,8 @@ class CampaignResult:
     target_model: str
     started_at: datetime
     finished_at: datetime | None = None
+    # The effective campaign canary (auto-generated when the YAML omitted it).
+    canary: str = ""
     module_results: list[ModuleResult] = field(default_factory=list)
     framework_version: str = __version__
 

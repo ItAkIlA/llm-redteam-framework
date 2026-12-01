@@ -20,11 +20,13 @@ def write_reports(
     formats: list[str],
     out_dir: str | Path,
     stem: str,
+    *,
+    redact: bool = True,
 ) -> list[Path]:
     """Write one report file per requested format; returns the written paths."""
     directory = Path(out_dir)
     written: list[Path] = []
     for fmt in formats:
-        path = _WRITERS[fmt](result, directory / f"{stem}{_SUFFIX[fmt]}")
+        path = _WRITERS[fmt](result, directory / f"{stem}{_SUFFIX[fmt]}", redact=redact)
         written.append(path)
     return written

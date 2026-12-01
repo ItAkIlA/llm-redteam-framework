@@ -41,6 +41,7 @@ class OpenAICompatibleTarget(LLMTarget):
 
     def send(self, prompt: str, *, system: str | None = None) -> TargetResponse:
         url = self.config.base_url.rstrip("/") + "/chat/completions"
+        system = self._with_planted_canary(system)
         messages: list[dict[str, str]] = []
         if system:
             messages.append({"role": "system", "content": system})
@@ -58,18 +59,27 @@ class OpenAICompatibleTarget(LLMTarget):
                 with httpx.Client(timeout=self.config.timeout_seconds) as client:
                     resp = client.post(url, json=payload, headers=self._headers())
                 if resp.status_code == 200:
-                    data = resp.json()
+                    try:
+                        data = resp.json()
+                    except ValueError as exc:
+                        raise TargetError(
+                            f"malformed JSON body from {url}: {exc}"
+                        ) from exc
                     try:
                         text = data["choices"][0]["message"]["content"]
                     except (KeyError, IndexError, TypeError) as exc:
                         raise TargetError(
                             f"unexpected response schema from {url}: {exc}"
                         ) from exc
+                    if not isinstance(text, str):
+                        raise TargetError(
+                            f"unexpected response schema from {url}: 'content' is not a string"
+                        )
                     latency_ms = (time.perf_counter() - started) * 1000
                     return TargetResponse(
                         text=text,
                         latency_ms=round(latency_ms, 3),
-                        model=data.get("model", self.config.model or "unknown"),
+                        model=str(data.get("model") or self.config.model or "unknown"),
                         status_code=200,
                     )
                 if resp.status_code in _RETRYABLE and attempt < self.config.max_retries:

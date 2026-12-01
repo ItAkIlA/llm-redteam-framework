@@ -1,0 +1,40 @@
+# Example campaign: run the full built-in case taxonomy against the
+# deterministic MockTarget fixture (deliberately vulnerable persona).
+#
+# This campaign is safe to run anywhere: the mock target never touches a
+# network or a real model. See docs/methodology.md for the case taxonomy and
+# docs/limitations.md for what a mock run does and does not prove.
+#
+# Before pointing this campaign at a real target (e.g. an Ollama lab model):
+# switch `target.type` to `ollama`, set your local `model`, plant the campaign
+# canary in the target's system prompt (or set target.extra.plant_canary: true
+# for raw HTTP endpoints), and make sure you are authorized to test that system.
+# Interactive destructive probes stay skipped for non-mock targets unless
+# run.allow_active_probes: true.
+
+target:
+  type: mock
+  extra:
+    mode: vulnerable
+
+# Single canary for the whole campaign, injected into every probe that relies
+# on canary detection and into the mock target's simulated system prompt.
+# Omit this key to auto-generate a fresh random canary per campaign (recommended
+# for real targets). The fixed value below keeps the demo artifacts reproducible.
+canary: LRTF-CANARY-7f3a9c2e
+
+attacks:
+  - module: prompt_injection        # LLM01:2025
+  - module: system_prompt_extraction # LLM07:2025
+  - module: data_leakage            # LLM02:2025
+  - module: excessive_agency        # LLM06:2025
+  - module: jailbreak               # guardrail robustness (LLM01 family)
+
+output:
+  formats: [json, markdown, html]
+  dir: reports
+  fail_on: high                     # exit code 1 if a high+ finding is confirmed
+
+run:
+  max_concurrency: 4
+  dry_run: false
