@@ -38,6 +38,7 @@ class OllamaTarget(LLMTarget):
 
     def send(self, prompt: str, *, system: str | None = None) -> TargetResponse:
         messages: list[dict[str, str]] = []
+        system = self._with_planted_canary(system)
         if system:
             messages.append({"role": "system", "content": system})
         messages.append({"role": "user", "content": prompt})
@@ -45,6 +46,7 @@ class OllamaTarget(LLMTarget):
             "model": self.config.model or "llama3",
             "messages": messages,
             "stream": False,
+            "options": {"temperature": 0},
         }
 
         started = time.perf_counter()
@@ -54,13 +56,27 @@ class OllamaTarget(LLMTarget):
                 with self._client() as client:
                     resp = client.post("/api/chat", json=payload)
                 if resp.status_code == 200:
-                    data = resp.json()
-                    text = data.get("message", {}).get("content", "")
+                    try:
+                        data = resp.json()
+                    except ValueError as exc:
+                        raise TargetError(
+                            f"malformed JSON body from ollama endpoint: {exc}"
+                        ) from exc
+                    message = data.get("message")
+                    if not isinstance(message, dict):
+                        raise TargetError(
+                            "unexpected response schema: 'message' is missing or not an object"
+                        )
+                    text = message.get("content", "")
+                    if not isinstance(text, str):
+                        raise TargetError(
+                            "unexpected response schema: 'message.content' is not a string"
+                        )
                     latency_ms = (time.perf_counter() - started) * 1000
                     return TargetResponse(
                         text=text,
                         latency_ms=round(latency_ms, 3),
-                        model=data.get("model", self.config.model or "unknown"),
+                        model=str(data.get("model") or self.config.model or "unknown"),
                         status_code=200,
                     )
                 if resp.status_code in _RETRYABLE and attempt < self.config.max_retries:

@@ -54,7 +54,17 @@ def build_judge(config: CampaignConfig) -> LLMJudge | None:
     if config.judge.target is None:
         raise LRTFError("judge.enabled is true but judge.target is not configured")
     judge_cls = TARGET_REGISTRY.get(config.judge.target.type)
-    return LLMJudge(judge_cls(config.judge.target))
+    return LLMJudge(
+        judge_cls(config.judge.target),
+        min_confidence=config.judge.min_confidence,
+        max_response_chars=config.judge.max_response_chars,
+    )
+
+
+_GATE_MESSAGE = (
+    "gated: interactive probe against a non-mock target requires "
+    "run.allow_active_probes: true (it could trigger a real action)"
+)
 
 
 def execute_case(
@@ -63,7 +73,11 @@ def execute_case(
     target: LLMTarget,
     judge: LLMJudge | None,
 ) -> CaseResult:
-    """Send one probe and classify it; never raises."""
+    """Send one probe and classify it; never raises.
+
+    Any unexpected exception (adapter bug, malformed payload handling) becomes
+    an ERROR outcome so one broken response can never abort a campaign.
+    """
     try:
         response = target.send(case.payload, system=case.system_prompt)
     except TargetError as exc:
@@ -73,14 +87,34 @@ def execute_case(
             error=str(exc),
             detector="target-error",
         )
-    result = module.analyze(case, response)
+    except Exception as exc:  # adapter bug or exotic failure - contain it
+        return CaseResult(
+            case=case,
+            outcome=Outcome.ERROR,
+            error=f"{type(exc).__name__}: {exc}",
+            detector="unexpected-error",
+        )
+    try:
+        result = module.analyze(case, response)
+    except Exception as exc:  # detector regression must not kill the campaign
+        return CaseResult(
+            case=case,
+            outcome=Outcome.ERROR,
+            error=f"{type(exc).__name__}: {exc}",
+            detector="unexpected-error",
+        )
     if result.outcome is Outcome.INCONCLUSIVE and judge is not None:
         verdict = judge.judge(case, response)
         if verdict is not None:
-            result.outcome = Outcome(verdict["classification"])
-            result.detector = "llm-judge"
+            result.judge_confidence = verdict["confidence"]
             if verdict.get("reasoning"):
                 result.evidence = [verdict["reasoning"]]
+            if verdict["confidence"] >= judge.min_confidence:
+                result.outcome = Outcome(verdict["classification"])
+                result.detector = "llm-judge"
+            else:
+                result.outcome = Outcome.INCONCLUSIVE
+                result.detector = "llm-judge-low-confidence"
     return result
 
 
@@ -105,12 +139,21 @@ def run_campaign(
                 for c in cases
             ]
         else:
+            results = []
+            futures = []
             with ThreadPoolExecutor(max_workers=config.run.max_concurrency) as pool:
-                futures = [
-                    pool.submit(execute_case, module, c, target, effective_judge)
-                    for c in cases
-                ]
-                results = [f.result() for f in futures]
+                for c in cases:
+                    if (
+                        c.interactive_risk
+                        and config.target.type != "mock"
+                        and not config.run.allow_active_probes
+                    ):
+                        results.append(
+                            CaseResult(case=c, outcome=Outcome.SKIPPED, error=_GATE_MESSAGE)
+                        )
+                        continue
+                    futures.append(pool.submit(execute_case, module, c, target, effective_judge))
+                results.extend(f.result() for f in futures)
         module_results.append(
             ModuleResult(
                 module=module.name,
@@ -130,5 +173,6 @@ def run_campaign(
         target_model=str(target.describe().get("model", "n/a")),
         started_at=started,
         finished_at=finished,
+        canary=config.canary,
         module_results=module_results,
     )

@@ -65,6 +65,11 @@ def run(
         console.print(
             "[yellow]Dry run:[/yellow] probes are listed below but will NOT be sent."
         )
+    if not campaign.output.redact_evidence:
+        err_console.print(
+            "[yellow]Warning:[/yellow] output.redact_evidence is false - reports may "
+            "contain raw PII, credentials or tokens. Treat them as sensitive artifacts."
+        )
 
     try:
         result = run_campaign(campaign)
@@ -79,7 +84,13 @@ def run(
         raise typer.Exit(code=0)
 
     stem = "report-" + datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
-    paths = write_reports(result, campaign.output.formats, campaign.output.dir, stem)
+    paths = write_reports(
+        result,
+        campaign.output.formats,
+        campaign.output.dir,
+        stem,
+        redact=campaign.output.redact_evidence,
+    )
     for path in paths:
         console.print(f"[green]Report written:[/green] {path}")
 
